@@ -1,5 +1,5 @@
-#pip install fastapi uvicorn pika requests opencv-python numpy
-#docker run -d -p 5672:5672 -p 15672:15672 rabbitmq:3-management
+# pip install fastapi uvicorn pika requests opencv-python numpy
+# docker run -d -p 5672:5672 -p 15672:15672 rabbitmq:3-management
 
 from fastapi import FastAPI
 import pika
@@ -12,6 +12,7 @@ app = FastAPI()
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 WYNIKI_DIR = os.path.join(BASE_DIR, "wyniki")
 os.makedirs(WYNIKI_DIR, exist_ok=True)
+
 
 @app.get("/analyze_img")
 def analyze_img(url: str):
@@ -27,6 +28,7 @@ def analyze_img(url: str):
 
     return {"id": id_zadania, "status": "wrzucono do kolejki"}
 
+
 @app.get("/check")
 def check(id: str):
     pliki = os.listdir(WYNIKI_DIR)
@@ -39,4 +41,5 @@ def check(id: str):
 
     return {"status": "jeszcze sie analizuje"}
 
-#py -m uvicorn api:app --reload
+
+# py -m uvicorn api:app --reload

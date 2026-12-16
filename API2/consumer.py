@@ -12,6 +12,7 @@ os.makedirs(WYNIKI_DIR, exist_ok=True)
 hog = cv2.HOGDescriptor()
 hog.setSVMDetector(cv2.HOGDescriptor_getDefaultPeopleDetector())
 
+
 def obsluz_wiadomosc(ch, method, properties, body):
     dane = json.loads(body)
     id_zadania = dane["id"]
@@ -38,40 +39,40 @@ def obsluz_wiadomosc(ch, method, properties, body):
         img = cv2.resize(img, (max_szerokosc, int(img.shape[0] * skala)))
 
     boxes, weights = hog.detectMultiScale(
-        img,
-        winStride=(4, 4),
-        padding=(8, 8),
-        scale=1.05
+        img, winStride=(4, 4), padding=(8, 8), scale=1.05
     )
 
     pewne_prostokaty = []
-    for (box, weight) in zip(boxes, weights):
+    for box, weight in zip(boxes, weights):
         if weight > 0.5:
             pewne_prostokaty.append(box)
 
     liczba_osob = len(pewne_prostokaty)
 
-    for (x, y, w, h) in pewne_prostokaty:
+    for x, y, w, h in pewne_prostokaty:
         cv2.rectangle(img, (x, y), (x + w, y + h), (0, 255, 0), 2)
 
     nazwa_pliku = os.path.join(WYNIKI_DIR, f"{id_zadania}-{liczba_osob}.jpg")
     cv2.imwrite(nazwa_pliku, img)
     print(f"Gotowe! Zapisano: {nazwa_pliku} (wykryto osob: {liczba_osob})")
 
+
 connection = pika.BlockingConnection(pika.ConnectionParameters("localhost"))
 channel = connection.channel()
 channel.queue_declare(queue="zdjecia")
 
-channel.basic_consume(queue="zdjecia", on_message_callback=obsluz_wiadomosc, auto_ack=True)
+channel.basic_consume(
+    queue="zdjecia", on_message_callback=obsluz_wiadomosc, auto_ack=True
+)
 print("Consumer czeka na zadania...")
 channel.start_consuming()
 
-#py -m uvicorn api:app --reload
+# py -m uvicorn api:app --reload
 
-#python -m pip install "opencv-python<5"
-#python consumer.py
+# python -m pip install "opencv-python<5"
+# python consumer.py
 
 # http://127.0.0.1:8000/analyze_img?url=TUTAJ_LINK_DO_ZDJECIA
 # http://127.0.0.1:8000/check?id=48211
 
-# http://127.0.0.1:8000/analyze_img?url=https://img.magnific.com/darmowe-zdjecie/dziewczyna-robienia-zdjec-z-przyjaciolmi-w-parku_1139-604.jpg?semt=ais_hybrid&w=740&q=80
+# http://127.0.0.1:8000/analyze_img?url=https://static.deon.pl/storage/image/core_files/2021/3/21/a457fb72ae5e383c2b8d7fe240e8d3dc/jpg/deon/articles-thumb-xlarge-breakpoint-default/dzieki-tej-akcji-okazesz-solidarnosc-z-osobami-z-zespolem-downa.jpg
