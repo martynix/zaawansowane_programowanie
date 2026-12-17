@@ -1,99 +1,159 @@
-# Projekt: Liczenie osób na zdjęciu
+# Wykrywanie osób na zdjęciach (FastAPI + Celery + RabbitMQ + Redis)
 
-Proste API do asynchronicznego wykrywania i liczenia osób na zdjęciach z wykorzystaniem kolejkowania zadań.
+Projekt zaliczeniowy realizujący asynchroniczne wykrywanie osób na obrazach przy użyciu detektora HOG z biblioteki OpenCV, kolejki RabbitMQ, konsumerów Celery oraz Redisa jako backendu wyników.
 
-## Wykorzystane narzędzia
+## Technologie
 
-* **FastAPI** – obsługa endpointów API.
-* **Celery + RabbitMQ** – kolejkowanie zadań i równoległe uruchamianie wielu konsumerów (workerów).
-* **Redis** – bardzo szybka baza danych typu klucz–wartość działająca w pamięci RAM (taki wspólny słownik dostępny przez sieć). W tym projekcie służy jako magazyn wyników – gdy konsumer skończy analizować zdjęcie, zapisuje tam status i liczbę wykrytych osób, żeby endpoint `/status/{task_id}` mógł je potem odczytać.
-* **OpenCV (HOG)** – wbudowany detektor osób, który rysuje prostokąty wokół wykrytych postaci i zapisuje wynikowe zdjęcia w folderze `wyniki/`.
-
-## Zbiór danych do prezentacji
-
-Do testowania i prezentacji wykorzystano zbiór **INRIA Person Detection Dataset** (wersja udostępniona na platformie Roboflow):
-
-* **Źródło:** <https://universe.roboflow.com/pascal-to-yolo-8yygq/inria-person-detection-dataset/dataset/1>
-* **Opis:** zbiór 902 zdjęć do wykrywania osób (klasa `person`), pobrany w formacie YOLO, z którego same pliki graficzne zostały przeniesione bezpośrednio do folderu `zdjecia/`.
+- **Python 3.12** (izolowane środowisko `.venv`)
+- **FastAPI** + **Uvicorn** (REST API i dokumentacja Swagger UI)
+- **Celery** (asynchroniczne przetwarzanie zadań)
+- **RabbitMQ** (broker / kolejka zadań, Docker)
+- **Redis** (zapis statusów i wyników zadań, Docker)
+- **OpenCV** (`opencv-python<5`, algorytm `HOGDescriptor`)
 
 ## Struktura projektu
 
-```
-projekt-zaliczeniowy/
-├── zdjecia/
-│   └── test.jpg          # przykładowe zdjęcie testowe
-├── wyniki/               # zapisane zdjęcia z ramkami
-├── uploads/              # zdjęcia przesłane przez POST (tworzy się automatycznie)
-├── docker-compose.yml
-├── requirements.txt
-├── tasks.py
-├── main.py
-├── send_1000.py
-└── README.md
-```
+- `main.py` – aplikacja FastAPI z endpointami do zlecania analizy i sprawdzania statusu
+- `tasks.py` – zadania Celery (`process_local_image`, `process_url_image`) oraz detekcja osób w OpenCV
+- `send_1000.py` – skrypt kolejkujący 1000 zdjęć z dysku przez `GET /detect/local`
+- `requirements.txt` – lista zależności Pythona (wymagane `opencv-python<5`)
+- `zdjecia/` – folder wejściowy ze zdjęciami do analizy (pliki bezpośrednio w folderze, bez podfolderów)
+- `wyniki/` – folder wyjściowy ze zdjęciami z zaznaczonymi osobami
+- `uploads/` – folder tymczasowy na pliki przesyłane przez `POST /detect/upload`
 
-## Endpointy API
+## Pierwsze przygotowanie środowiska (Windows / Git Bash)
 
-* `GET /detect/local?filename=test.jpg` – kolejkuje analizę zdjęcia z dysku (folder `zdjecia/`) i zwraca `task_id`.
-* `GET /detect/url?url=...` – kolejkuje analizę zdjęcia z podanego adresu URL i zwraca `task_id`.
-* `POST /detect/upload` – przyjmuje plik zdjęcia, kolejkuje jego analizę i zwraca `task_id`.
-* `GET /status/{task_id}` – zwraca status zadania oraz wynik (`people_count`), gdy analiza się zakończy.
-
-## Jak uruchomić (Git Bash / Windows)
+1. Uruchom kontenery Docker z **RabbitMQ** (z włączonym pluginem Management na porcie `15672`) oraz **Redisem**.
+2. Przejdź do katalogu projektu i utwórz środowisko wirtualne:
 
 ```bash
-# 0. Uruchomienie RabbitMQ i Redisa (Docker)
-docker compose up -d
+cd ~/Desktop/magisterka/1sem/zaawansowane_programowanie/projekt-zaliczeniowy
+py -3.12 -m venv .venv
+source .venv/Scripts/activate
+pip install -r requirements.txt
+```
 
+3. W pliku `requirements.txt` powinna znajdować się wersja `opencv-python<5` (w OpenCV 5.x brakuje `cv2.HOGDescriptor`). W razie problemów z OpenCV uruchom:
+
+```bash
+pip uninstall -y opencv-python
+pip install "opencv-python<5"
+```
+
+## Zbiór danych do prezentacji
+
+Projekt korzysta ze zbioru **INRIA Person detection dataset** dostępnego na Roboflow:
+https://universe.roboflow.com/pascal-to-yolo-8yygq/inria-person-detection-dataset/dataset/1
+
+- Liczba zdjęć: **902** (klasa: `person`).
+- Zalecany format pobrania: **YOLOv8** (archiwum ZIP na komputer) – rozdziela obrazy (`images/`) od plików etykiet (`labels/`).
+- Ponieważ `send_1000.py` używa `os.listdir("zdjecia")`, wszystkie pliki graficzne z podfolderów `train/images`, `valid/images`, `test/images` (które występują w archiwum) należy skopiować **bezpośrednio** do katalogu `zdjecia/`, bez podfolderów.
+
+Przykład w Git Bash:
+
+```bash
+cp ~/Downloads/NAZWA_FOLDERU/*/images/* ~/Desktop/magisterka/1sem/zaawansowane_programowanie/projekt-zaliczeniowy/zdjecia/
+ls ~/Desktop/magisterka/1sem/zaawansowane_programowanie/projekt-zaliczeniowy/zdjecia | wc -l
+```
+
+## Instrukcja uruchomienia
+
+W każdym z terminali najpierw przejdź do projektu i aktywuj `.venv`:
+
+```bash
 # wszystkie terminale:
 cd ~/Desktop/magisterka/1sem/zaawansowane_programowanie/projekt-zaliczeniowy
 source .venv/Scripts/activate
+```
 
-# terminal 1 (API):
+**Terminal 1 – API (FastAPI / Uvicorn):**
+
+```bash
 python -m uvicorn main:app --reload
+```
 
-# terminal 2 (konsumery Celery):
-python -m celery -A tasks worker --loglevel=info --pool=threads --concurrency=8
+**Terminal 2 – 6 równoległych konsumerów (Celery):**
 
-# terminal 3 (zakolejkowanie 1000 zdjęć):
+```bash
+for i in $(seq 1 6); do
+  python -m celery -A tasks worker --loglevel=info --pool=solo -n worker$i@local &
+done
+```
+
+Zatrzymanie uruchomionych w tle konsumerów:
+
+```bash
+kill $(jobs -p)
+```
+
+*(Jeśli jakiś proces nadal działa w tle, wystarczy zamknąć okno Terminala 2.)*
+
+**Terminal 3 – zakolejkowanie 1000 zdjęć:**
+
+```bash
 python send_1000.py
+```
 
-# wyniki / testowanie API:
-# http://127.0.0.1:8000/docs
+**Dokumentacja API / wyniki w przeglądarce:**
 
-# panel RabbitMQ (login/hasło: guest/guest):
-# http://localhost:15672
+- http://127.0.0.1:8000/docs
 
-# w razie bledow z opencv (AttributeError: module 'cv2' has no attribute 'HOGDescriptor'):
+**W razie błędów z OpenCV (`AttributeError: module 'cv2' has no attribute 'HOGDescriptor'`):**
+
+```bash
 pip uninstall -y opencv-python
 pip install "opencv-python<5"
 ```
 
 ## Obsługa Swagger UI (`/docs`)
 
-Po uruchomieniu API (Terminal 1) otwórz w przeglądarce: **`http://127.0.0.1:8000/docs`**. Ponieważ zadania przetwarzane są asynchronicznie, endpointy `/detect/...` **nie zwracają od razu liczby osób** – wrzucają zadanie do kolejki RabbitMQ i oddają wyłącznie jego identyfikator (`task_id`).
+Po uruchomieniu Terminala 1 otwórz `http://127.0.0.1:8000/docs`. Endpointy zlecające analizę działają asynchronicznie – od razu wrzucają zadanie do kolejki RabbitMQ i zwracają wyłącznie `{"task_id": "..."}`. Wynik z liczbą osób sprawdza się osobnym endpointem statusu.
 
-1. **Wariant z dysku (`GET /detect/local`):** rozwiń endpoint → kliknij **`Try it out`** → w pole `filename` wpisz nazwę pliku z folderu `zdjecia/` → kliknij **`Execute`** i skopiuj zwrócone `task_id`.
-2. **Wariant z Internetu (`GET /detect/url`):** rozwiń endpoint → kliknij **`Try it out`** → w pole `url` wklej bezpośredni link do zdjęcia (np. zakończony `.jpg` lub `.png`) → kliknij **`Execute`** i skopiuj `task_id`.
-3. **Wariant z przesłaniem pliku (`POST /detect/upload`):** rozwiń endpoint → kliknij **`Try it out`** → przy polu `file` wybierz dowolne zdjęcie z komputera → kliknij **`Execute`** i skopiuj `task_id`.
-4. **Odczyt wyniku (`GET /status/{task_id}`):** rozwiń ten endpoint → kliknij **`Try it out`** → wklej skopiowane `task_id` (bez cudzysłowu) → kliknij **`Execute`**.
-   * Jeśli konsumer skończył analizę, zobaczysz `"status": "SUCCESS"` oraz liczbę osób w polu `result.people_count`.
-   * Jeśli zobaczysz `"status": "PENDING"`, zadanie nadal czeka w kolejce lub jest przetwarzane – upewnij się, że działa Terminal 2 (`celery`), i kliknij **`Execute`** ponownie po chwili.
-   * Wynik możesz też sprawdzić bezpośrednio w pasku przeglądarki: `http://127.0.0.1:8000/status/TU_WKLEJ_TASK_ID`.
+### 1. Zdjęcie z dysku – `GET /detect/local`
+1. Rozwiń `GET /detect/local` → kliknij **Try it out**.
+2. W pole `filename` wpisz nazwę pliku znajdującego się w folderze `zdjecia/`.
+3. Kliknij **Execute** i skopiuj zwrócone `task_id`.
+
+### 2. Zdjęcie z Internetu (wariant na 4) – `GET /detect/url`
+1. Rozwiń `GET /detect/url` → kliknij **Try it out**.
+2. W pole `url` wklej bezpośredni link do zdjęcia (np. zakończony `.jpg` lub `.png`).
+3. Kliknij **Execute** i skopiuj zwrócone `task_id`.
+
+*(Warto przetestować wybrany link przed prezentacją – część serwisów blokuje pobieranie skryptem bez nagłówka `User-Agent`.)*
+
+### 3. Przesłanie zdjęcia z komputera (wariant na 5) – `POST /detect/upload`
+1. Rozwiń `POST /detect/upload` → kliknij **Try it out**.
+2. Przy polu `file` wybierz plik graficzny z komputera (API zapisze go w `uploads/` i wrzuci zadanie na kolejkę).
+3. Kliknij **Execute** i skopiuj zwrócone `task_id`.
+
+### 4. Sprawdzenie wyniku – `GET /status/{task_id}`
+1. Rozwiń `GET /status/{task_id}` → kliknij **Try it out**.
+2. Wklej skopiowane `task_id` i kliknij **Execute**.
+   - `"status": "PENDING"` – zadanie czeka w kolejce lub jest jeszcze przetwarzane.
+   - `"status": "SUCCESS"` – w polu `result` pojawi się liczba wykrytych osób (np. `{"people_count": 2}`).
+3. Przetworzone zdjęcia z ramkami zapisują się w folderze `wyniki/`.
 
 ## Panel zarządzania RabbitMQ
 
-Aby otworzyć panel RabbitMQ (wymaga uruchomionego kontenera z `docker compose up -d`):
+Panel dostępny jest w przeglądarce pod adresem:
 
-1. Wejdź w przeglądarce na adres **`http://localhost:15672`**.
-2. Zaloguj się domyślnymi danymi: login **`guest`**, hasło **`guest`**.
+- http://localhost:15672
 
-Co warto tam podejrzeć (zwłaszcza podczas uruchamiania `send_1000.py`):
+Domyślny login i hasło w standardowym obrazie RabbitMQ Management (jeśli nie zmieniono ich w konfiguracji Dockera) to `guest` / `guest`.
 
-* **Zakładka `Overview`:** ogólny podgląd ruchu w kolejce — na wykresach `Queued messages` oraz `Message rates` widać na żywo tempo wrzucania (`publish`) i odbierania (`deliver`) wiadomości.
-* **Zakładka `Queues and Streams` → kolejka `celery`:**
-  * **`Ready`** – liczba zadań czekających aktualnie w kolejce na wolnego konsumera (podczas testu 1000 zdjęć bez włączonego workera rośnie do 1000).
-  * **`Unacked`** – liczba zadań pobranych właśnie przez konsumery Celery, które są w trakcie przetwarzania.
-  * **`Total`** – suma zadań oczekujących i aktualnie przetwarzanych.
-  * **Sekcja `Consumers`:** liczba aktywnych konsumerów/workerów podłączonych do kolejki.
-* **Czyszczenie kolejki (opcjonalnie przed pokazem):** na dole strony kolejki `celery` znajduje się sekcja **`Purge Messages`** — kliknięcie **`Purge`** usuwa wszystkie zalegające wiadomości, jeśli chcesz zacząć test od zera.
+### Co można podejrzeć?
+
+- **Zakładka `Overview`** – ogólny przepływ wiadomości (wykresy `Queued messages`, `Message rates`) oraz liczba aktywnych połączeń/kanałów.
+- **Zakładka `Queues and Streams` → kolejka `celery`**:
+  - **`Ready`** – liczba zadań czekających w kolejce na pobranie przez konsumery.
+  - **`Unacked`** – liczba zadań pobranych i aktualnie przetwarzanych (może być wyższa niż liczba konsumerów, ponieważ Celery domyślnie pobiera zadania z wyprzedzeniem).
+  - **`Total`** – łączna liczba wiadomości w kolejce (`Ready` + `Unacked`).
+  - **`Consumers`** – liczba podłączonych konsumerów (przy pętli z 6 workerami `--pool=solo` wyświetli się **`6`**).
+  - **`Purge Messages`** (w widoku szczegółowym kolejki) – usuwa zaległe wiadomości, co przydaje się do wyczyszczenia kolejki przed kolejnym pokazem.
+
+### Kolejność pokazu obciążenia (1000 zadań)
+
+1. Uruchom Docker (RabbitMQ, Redis) oraz API w Terminalu 1 – **nie włączaj jeszcze konsumerów**.
+2. Uruchom `python send_1000.py` w Terminalu 3 i pokaż w panelu RabbitMQ (`celery`), jak `Ready` rośnie do **1000** przy `Consumers = 0`.
+3. Uruchom pętlę z 6 konsumerami w Terminalu 2 – w panelu `Consumers` zmieni się na **`6`**, a kolejka `Ready` zacznie równolegle spadać do `0`.
+4. Gotowe obrazy z detekcjami pojawią się w folderze `wyniki/`.

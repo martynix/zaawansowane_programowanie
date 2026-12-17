@@ -54,7 +54,7 @@ def get_status(task_id: str):
 # python -m uvicorn main:app --reload
 
 # terminal 2:
-# python -m celery -A tasks worker --loglevel=info --pool=threads --concurrency=8
+# for i in $(seq 1 6); do python -m celery -A tasks worker --loglevel=info --pool=solo -n worker$i@local done
 
 # terminal 3:
 # python send_1000.py
