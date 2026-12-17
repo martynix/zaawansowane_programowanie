@@ -54,10 +54,10 @@ def get_status(task_id: str):
 # python -m uvicorn main:app --reload
 
 # terminal 2:
-# for i in $(seq 1 6); do python -m celery -A tasks worker --loglevel=info --pool=solo -n worker$i@local done
+# python send_1000.py
 
 # terminal 3:
-# python send_1000.py
+# for i in $(seq 1 6); do python -m celery -A tasks worker --loglevel=info --pool=solo -n worker$i@local & done
 
 # rabbitMQ:
 # http://localhost:15672
