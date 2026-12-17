@@ -1,0 +1,7 @@
+fastapi
+uvicorn
+python-multipart
+celery
+redis
+opencv-python<5
+requests
