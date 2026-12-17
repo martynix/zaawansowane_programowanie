@@ -121,8 +121,6 @@ Po uruchomieniu Terminala 1 otwórz `http://127.0.0.1:8000/docs`. Endpointy zlec
 2. W pole `url` wklej bezpośredni link do zdjęcia (np. zakończony `.jpg` lub `.png`).
 3. Kliknij **Execute** i skopiuj zwrócone `task_id`.
 
-*(Warto przetestować wybrany link przed prezentacją – część serwisów blokuje pobieranie skryptem bez nagłówka `User-Agent`.)*
-
 ### 3. Przesłanie zdjęcia z komputera (wariant na 5) – `POST /detect/upload`
 
 1. Rozwiń `POST /detect/upload` → kliknij **Try it out**.
